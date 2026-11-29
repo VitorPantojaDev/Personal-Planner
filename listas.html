@@ -27,11 +27,12 @@
     <div id="seletor-quadro">
         <select id="select-quadro"></select>
         <button type="button" id="btn-novo-quadro">Nova lista</button>
+        <button type="buton" id="btn-editar-quadro">Editar esta lista</button>
         <button type="button" id="btn-excluir-quadro">Excluir esta lista</button>
     </div>
 
     <div id="formulario-quadro" class="formulario-painel oculto">
-        <h3>Nova lista</h3>
+        <h3 id="titulo-form-quadro">Nova lista</h3>
         <form id="form-quadro" class="form-padrao">
             <div>
                 <label for="quadro-nome">Nome da lista:</label>
@@ -45,7 +46,7 @@
                 <label for="quadro-coluna-direita">Nome da coluna 2:</label>
                 <input type="text" id="quadro-coluna-direita" placeholder="ex.: Lidos em 2026" required>
             </div>
-            <button type="submit">Criar</button>
+            <button type="submit" id="btn-salvar-quadro">Criar</button>
             <button type="button" id="btn-cancelar-quadro">Cancelar</button>
         </form>
     </div>

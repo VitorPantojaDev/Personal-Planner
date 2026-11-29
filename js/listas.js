@@ -21,6 +21,7 @@ const formQuadroEl = document.getElementById("form-quadro");
 let quadrosCache = [];
 let quadroSelecionadoId = null;
 let itensCache = [];
+let quadroEmEdicaoId = null;
 
 // ---------------------------------------------------------------
 // Carregar quadros (listas)
@@ -81,36 +82,76 @@ selectQuadroEl.addEventListener("change", async () => {
 // Criar / excluir quadro
 // ---------------------------------------------------------------
 document.getElementById("btn-novo-quadro").addEventListener("click", () => {
+    quadroEmEdicaoId = null;
     formQuadroEl.reset();
+    document.getElementById("titulo-form-quadro").textContent = "Nova lista";
+    document.getElementById("btn-salvar-quadro").textContent = "Criar";
     formularioQuadroEl.classList.remove("oculto");
 });
 
+document.getElementById("btn-editar-quadro").addEventListener("click", () => {
+    const quadro = quadrosCache.find((q) => q.id === quadroSelecionadoId);
+    if (!quadro) {
+        alert("Selecione uma lista para editar.");
+        return;
+    }
+
+    quadroEmEdicaoId = quadro.id;
+    document.getElementById("quadro-nome").value = quadro.nome;
+    document.getElementById("quadro-coluna-esquerda").value = quadro.coluna_esquerda_nome;
+    document.getElementById("quadro-coluna-direita").value = quadro.coluna_direita_nome;
+    document.getElementById("titulo-form-quadro").textContent = "Editar lista";
+    document.getElementById("btn-salvar-quadro").textContent = "Salvar";
+    formularioQuadroEl.classList.remove("oculto");
+});
+
+
 document.getElementById("btn-cancelar-quadro").addEventListener("click", () => {
+    quadroEmEdicaoId = null;
     formularioQuadroEl.classList.add("oculto");
 });
 
 formQuadroEl.addEventListener("submit", async (evento) => {
     evento.preventDefault();
 
-    const { data, error } = await supabaseClient
-        .from("listas")
-        .insert({
-            nome: document.getElementById("quadro-nome").value,
-            coluna_esquerda_nome: document.getElementById("quadro-coluna-esquerda").value,
-            coluna_direita_nome: document.getElementById("quadro-coluna-direita").value,
-        })
-        .select()
-        .single();
-
-    if (error) {
-        alert("Erro ao criar lista: " + error.message);
+    const dados = {
+        nome: document.getElementById("quadro-nome").value.trim(),
+        coluna_esquerda_nome: document.getElementById("quadro-coluna-esquerda").value.trim(),
+        coluna_direita_nome: document.getElementById("quadro-coluna-direita").value.trim(),
+    };
+    
+    if (!dados.nome || !dados.coluna_esquerda_nome || !dados.coluna_direita_nome) {
+        alert("Preencha todos os campos.");
         return;
     }
+ 
+    let resultado;
+    if (quadroEmEdicaoId) {
+        resultado = await supabaseClient
+            .from("listas")
+            .update(dados)
+            .eq("id", quadroEmEdicaoId)
+            .select()
+            .single();
+    } else {
+        resultado = await supabaseClient
+            .from("listas")
+            .insert(dados)
+            .select()
+            .single();
+    }
 
+    if (resultado.error) {
+        alert("Erro ao salvar lista: " + resultado.error.message);
+        return;
+    }
+ 
     formularioQuadroEl.classList.add("oculto");
-    quadroSelecionadoId = data.id;
+    quadroSelecionadoId = resultado.data.id;
+    quadroEmEdicaoId = null;
     await carregarQuadros();
 });
+
 
 document.getElementById("btn-excluir-quadro").addEventListener("click", async () => {
     if (!quadroSelecionadoId) return;
@@ -124,6 +165,8 @@ document.getElementById("btn-excluir-quadro").addEventListener("click", async ()
     }
 
     quadroSelecionadoId = null;
+    quadroEmEdicaoId = null;
+    formularioQuadroEl.classList.add("oculto");
     await carregarQuadros();
 });
 
