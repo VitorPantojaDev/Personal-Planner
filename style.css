@@ -428,8 +428,9 @@ button:active {
 /* ---------- Menu de navegação entre páginas ---------- */
 #menu-principal {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 16px;
+    gap: 6px 14px;
     margin: 14px 0 4px;
     font-size: 0.9em;
     padding-top: 10px;
@@ -1363,4 +1364,19 @@ button:active {
 .popup-texto {
     font-size: 1.2rem;
     margin: 0;
+}
+
+/* ---------- Diários ---------- */
+.registro-detalhe {
+    font-size: 0.85em;
+    color: var(--tinta-suave);
+}
+
+#detalhes-opcionais {
+    margin-bottom: 14px;
+}
+
+#detalhes-opcionais summary {
+    margin-bottom: 10px;
+    cursor: pointer;
 }

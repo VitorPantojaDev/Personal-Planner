@@ -23,10 +23,24 @@ const formularioDiarioEl = document.getElementById("formulario-diario");
 const formDiarioEl = document.getElementById("form-diario");
 const tipoDiarioEl = document.getElementById("diario-tipo");
 
+const rotuloDataEl = document.getElementById("rotulo-data");
+const horaRegistroEl = document.getElementById("registro-hora");
+const formRegistroEl = document.getElementById("form-registro");
+const listaRegistrosEl = document.getElementById("lista-registros");
+const resumoDiaEl = document.getElementById("resumo-dia");
+const detalhesOpcionaisEl = document.getElementById("detalhes-opcionais");
+
 let diariosCache = [];
 let diarioSelecionadoId = null;
 let diarioEmEdicaoId = null;
 let primeiraCarga = true;
+
+let dataAtual = new Date();
+let registrosCache = [];
+let registroEmEdicaoId = null;
+let ultimaBuscaRegistros = 0;
+
+const CATEGORIAS_DIETA = ["Café da manhã", "Lanche da manhã", "Almoço", "Lanche da tarde", "Jantar", "Ceia"];
 
 // Lembra o último diário aberto neste navegador. É só uma conveniência:
 // se o armazenamento não estiver disponível, a página funciona sem ele.
@@ -114,7 +128,9 @@ function abrirDiario() {
     // Os campos de calorias e macros só existem em diário do tipo dieta.
     document.getElementById("campos-dieta").classList.toggle("oculto", diario.tipo !== "dieta");
 
-    // Etapa 5: carregar os registros do dia aqui.
+    registroEmEdicaoId = null;
+    prepararFormularioRegistro();
+    carregarRegistros();
 }
 
 selectDiarioEl.addEventListener("change", () => {
@@ -215,6 +231,306 @@ document.getElementById("btn-excluir-diario").addEventListener("click", async ()
     guardarDiarioSelecionado(null);
     formularioDiarioEl.classList.add("oculto");
     await carregarDiarios();
+});
+
+// ---------------------------------------------------------------
+// Datas (sempre no fuso local, nunca por toISOString)
+// ---------------------------------------------------------------
+function formatarDataISO(date) {
+    const ano = date.getFullYear();
+    const mes = String(date.getMonth() + 1).padStart(2, "0");
+    const dia = String(date.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+}
+
+function atualizarRotuloDia() {
+    rotuloDataEl.textContent = dataAtual.toLocaleDateString("pt-BR", {
+        weekday: "long",
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+    });
+}
+
+function mudarDia(dias) {
+    const nova = new Date(dataAtual);
+    nova.setDate(nova.getDate() + dias);
+    dataAtual = nova;
+    registroEmEdicaoId = null;
+    prepararFormularioRegistro();
+    carregarRegistros();
+}
+
+document.getElementById("btn-anterior").addEventListener("click", () => mudarDia(-1));
+document.getElementById("btn-proximo").addEventListener("click", () => mudarDia(1));
+document.getElementById("btn-hoje").addEventListener("click", () => {
+    dataAtual = new Date();
+    registroEmEdicaoId = null;
+    prepararFormularioRegistro();
+    carregarRegistros();
+});
+
+// ---------------------------------------------------------------
+// Formulário de registro
+// ---------------------------------------------------------------
+function formatarHoraInteira(hora) {
+    return String(hora).padStart(2, "0") + "h";
+}
+
+function preencherOpcoesDeHora() {
+    if (horaRegistroEl.options.length > 0) return;
+    let opcoes = "";
+    for (let h = 0; h <= 23; h++) {
+        opcoes += `<option value="${h}">${formatarHoraInteira(h)}</option>`;
+    }
+    horaRegistroEl.innerHTML = opcoes;
+}
+
+function diarioSelecionado() {
+    return diariosCache.find((d) => d.id === diarioSelecionadoId);
+}
+
+function preencherSugestoesDeCategoria() {
+    const diario = diarioSelecionado();
+    const nomes = new Set(diario && diario.tipo === "dieta" ? CATEGORIAS_DIETA : []);
+    registrosCache.forEach((r) => {
+        if (r.categoria) nomes.add(r.categoria);
+    });
+    document.getElementById("sugestoes-categoria").innerHTML =
+        [...nomes].map((n) => `<option value="${escapeHtml(n)}">`).join("");
+}
+
+// Deixa o formulário pronto para um registro novo (hora atual, campos vazios).
+function prepararFormularioRegistro() {
+    preencherOpcoesDeHora();
+    formRegistroEl.reset();
+    horaRegistroEl.value = String(new Date().getHours());
+    detalhesOpcionaisEl.open = false;
+    document.getElementById("registro-id").value = "";
+    document.getElementById("titulo-form-registro").textContent = "Novo registro";
+    document.getElementById("btn-salvar-registro").textContent = "Salvar";
+    document.getElementById("btn-cancelar-registro").classList.add("oculto");
+}
+
+function numeroOuNulo(id) {
+    const texto = document.getElementById(id).value.trim();
+    if (texto === "") return null;
+    const numero = Number(texto);
+    return Number.isFinite(numero) && numero >= 0 ? numero : null;
+}
+
+document.getElementById("btn-cancelar-registro").addEventListener("click", () => {
+    registroEmEdicaoId = null;
+    prepararFormularioRegistro();
+});
+
+formRegistroEl.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+    if (!diarioSelecionadoId) return;
+
+    const titulo = document.getElementById("registro-titulo").value.trim();
+    if (!titulo) {
+        alert("Informe o que foi registrado.");
+        return;
+    }
+
+    const dados = {
+        data: formatarDataISO(dataAtual),
+        hora: parseInt(horaRegistroEl.value, 10),
+        titulo,
+        categoria: document.getElementById("registro-categoria").value.trim() || null,
+        observacao: document.getElementById("registro-observacao").value.trim() || null,
+    };
+
+    // Calorias e macros só existem em diário do tipo dieta.
+    const diario = diarioSelecionado();
+    if (diario && diario.tipo === "dieta") {
+        dados.calorias = numeroOuNulo("registro-calorias");
+        dados.proteinas_g = numeroOuNulo("registro-proteinas");
+        dados.carboidratos_g = numeroOuNulo("registro-carboidratos");
+        dados.gorduras_g = numeroOuNulo("registro-gorduras");
+    }
+
+    let resultado;
+    if (registroEmEdicaoId) {
+        resultado = await supabaseClient
+            .from("diario_registros")
+            .update(dados)
+            .eq("id", registroEmEdicaoId);
+    } else {
+        resultado = await supabaseClient
+            .from("diario_registros")
+            .insert({ ...dados, diario_id: diarioSelecionadoId });
+    }
+
+    if (resultado.error) {
+        alert("Erro ao salvar registro: " + resultado.error.message);
+        return;
+    }
+
+    registroEmEdicaoId = null;
+    prepararFormularioRegistro();
+    await carregarRegistros();
+});
+
+// ---------------------------------------------------------------
+// Carregar e mostrar os registros do dia
+// ---------------------------------------------------------------
+async function carregarRegistros() {
+    atualizarRotuloDia();
+    if (!diarioSelecionadoId) return;
+
+    // Se o usuário trocar de dia ou de diário rápido, só a última busca vale.
+    const minhaBusca = ++ultimaBuscaRegistros;
+    const idDoDiario = diarioSelecionadoId;
+    const dataISO = formatarDataISO(dataAtual);
+
+    const { data, error } = await supabaseClient
+        .from("diario_registros")
+        .select("*")
+        .eq("diario_id", idDoDiario)
+        .eq("data", dataISO)
+        .order("hora", { ascending: true })
+        .order("created_at", { ascending: true });
+
+    if (minhaBusca !== ultimaBuscaRegistros) return;
+
+    if (error) {
+        console.log(error);
+        listaRegistrosEl.innerHTML = "Erro ao carregar registros.";
+        return;
+    }
+
+    registrosCache = data;
+    preencherSugestoesDeCategoria();
+    renderizarRegistros();
+}
+
+function formatarNumero(n) {
+    return Number(n).toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+}
+
+function descreverMacros(r) {
+    const partes = [];
+    if (r.calorias !== null) partes.push(`${formatarNumero(r.calorias)} kcal`);
+    if (r.proteinas_g !== null) partes.push(`P ${formatarNumero(r.proteinas_g)} g`);
+    if (r.carboidratos_g !== null) partes.push(`C ${formatarNumero(r.carboidratos_g)} g`);
+    if (r.gorduras_g !== null) partes.push(`G ${formatarNumero(r.gorduras_g)} g`);
+    return partes.join(" · ");
+}
+
+function renderizarResumo() {
+    const diario = diarioSelecionado();
+    const total = registrosCache.length;
+
+    if (total === 0) {
+        resumoDiaEl.textContent = "Nenhum registro neste dia.";
+        return;
+    }
+
+    if (!diario || diario.tipo !== "dieta") {
+        resumoDiaEl.textContent = `${total} ${total === 1 ? "registro" : "registros"} neste dia.`;
+        return;
+    }
+
+    const soma = (campo) => registrosCache.reduce((acc, r) => acc + (r[campo] === null ? 0 : Number(r[campo])), 0);
+    const comValor = (campo) => registrosCache.filter((r) => r[campo] !== null).length;
+
+    const partes = [];
+    if (comValor("calorias") > 0) partes.push(`${formatarNumero(soma("calorias"))} kcal`);
+    if (comValor("proteinas_g") > 0) partes.push(`P ${formatarNumero(soma("proteinas_g"))} g`);
+    if (comValor("carboidratos_g") > 0) partes.push(`C ${formatarNumero(soma("carboidratos_g"))} g`);
+    if (comValor("gorduras_g") > 0) partes.push(`G ${formatarNumero(soma("gorduras_g"))} g`);
+
+    let texto = `${total} ${total === 1 ? "registro" : "registros"} neste dia.`;
+    if (partes.length > 0) {
+        texto += ` Total: ${partes.join(" · ")}`;
+        const semCalorias = total - comValor("calorias");
+        // O total só soma o que foi preenchido: avisa quando falta valor.
+        if (semCalorias > 0) {
+            texto += ` (${semCalorias} ${semCalorias === 1 ? "registro sem calorias não entrou" : "registros sem calorias não entraram"} na soma)`;
+        }
+    }
+    resumoDiaEl.textContent = texto;
+}
+
+function renderizarRegistros() {
+    renderizarResumo();
+
+    if (registrosCache.length === 0) {
+        listaRegistrosEl.innerHTML = "";
+        return;
+    }
+
+    listaRegistrosEl.innerHTML = "";
+    registrosCache.forEach((r) => {
+        const macros = descreverMacros(r);
+        const item = document.createElement("div");
+        item.className = "item-compromisso";
+        item.innerHTML = `
+            <strong>${formatarHoraInteira(r.hora)}</strong>
+            - ${escapeHtml(r.titulo)}
+            ${r.categoria ? `<em>(${escapeHtml(r.categoria)})</em>` : ""}
+            ${macros ? `<div class="registro-detalhe">${escapeHtml(macros)}</div>` : ""}
+            ${r.observacao ? `<div class="registro-detalhe">${escapeHtml(r.observacao)}</div>` : ""}
+            <button type="button" class="btn-editar" data-id="${r.id}">Editar</button>
+            <button type="button" class="btn-excluir" data-id="${r.id}">Excluir</button>
+        `;
+        listaRegistrosEl.appendChild(item);
+    });
+}
+
+function textoOuVazio(valor) {
+    return valor === null || valor === undefined ? "" : String(valor);
+}
+
+function editarRegistro(id) {
+    const r = registrosCache.find((x) => x.id === id);
+    if (!r) return;
+
+    registroEmEdicaoId = r.id;
+    document.getElementById("registro-id").value = r.id;
+    horaRegistroEl.value = String(r.hora);
+    document.getElementById("registro-titulo").value = r.titulo;
+    document.getElementById("registro-categoria").value = textoOuVazio(r.categoria);
+    document.getElementById("registro-calorias").value = textoOuVazio(r.calorias);
+    document.getElementById("registro-proteinas").value = textoOuVazio(r.proteinas_g);
+    document.getElementById("registro-carboidratos").value = textoOuVazio(r.carboidratos_g);
+    document.getElementById("registro-gorduras").value = textoOuVazio(r.gorduras_g);
+    document.getElementById("registro-observacao").value = textoOuVazio(r.observacao);
+
+    const temDetalhes = r.observacao || r.calorias !== null || r.proteinas_g !== null
+        || r.carboidratos_g !== null || r.gorduras_g !== null;
+    detalhesOpcionaisEl.open = Boolean(temDetalhes);
+
+    document.getElementById("titulo-form-registro").textContent = "Editar registro";
+    document.getElementById("btn-salvar-registro").textContent = "Salvar alterações";
+    document.getElementById("btn-cancelar-registro").classList.remove("oculto");
+    document.getElementById("formulario-registro").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+async function excluirRegistro(id) {
+    const confirmar = confirm("Excluir este registro? Não dá para desfazer.");
+    if (!confirmar) return;
+
+    const { error } = await supabaseClient.from("diario_registros").delete().eq("id", id);
+    if (error) {
+        alert("Erro ao excluir: " + error.message);
+        return;
+    }
+
+    if (registroEmEdicaoId === id) {
+        registroEmEdicaoId = null;
+        prepararFormularioRegistro();
+    }
+    await carregarRegistros();
+}
+
+listaRegistrosEl.addEventListener("click", (evento) => {
+    const botao = evento.target.closest("button[data-id]");
+    if (!botao) return;
+    if (botao.classList.contains("btn-editar")) editarRegistro(botao.dataset.id);
+    if (botao.classList.contains("btn-excluir")) excluirRegistro(botao.dataset.id);
 });
 
 // ---------------------------------------------------------------
