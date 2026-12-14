@@ -43,6 +43,7 @@ let registroEmEdicaoId = null;
 let ultimaBuscaRegistros = 0;
 let exerciciosCache = [];
 let exercicioEmEdicaoId = null;
+let registrosCarregados = { diarioId: null, dataISO: null };
 
 const CATEGORIAS_DIETA = ["Café da manhã", "Lanche da manhã", "Almoço", "Lanche da tarde", "Jantar", "Ceia"];
 
@@ -249,13 +250,17 @@ function formatarDataISO(date) {
     return `${ano}-${mes}-${dia}`;
 }
 
-function atualizarRotuloDia() {
-    rotuloDataEl.textContent = dataAtual.toLocaleDateString("pt-BR", {
+function rotuloDoDia() {
+    return dataAtual.toLocaleDateString("pt-BR", {
         weekday: "long",
         day: "numeric",
         month: "long",
         year: "numeric",
     });
+}
+
+function atualizarRotuloDia() {
+    rotuloDataEl.textContent = rotuloDoDia();
 }
 
 function mudarDia(dias) {
@@ -431,6 +436,7 @@ async function carregarRegistros() {
 
     registrosCache = data;
     exerciciosCache = exercicios;
+    registrosCarregados = { diarioId: idDoDiario, dataISO };
     preencherSugestoesDeCategoria();
     renderizarRegistros();
 }
@@ -446,6 +452,24 @@ function descreverMacros(r) {
     if (r.carboidratos_g !== null) partes.push(`C ${formatarNumero(r.carboidratos_g)} g`);
     if (r.gorduras_g !== null) partes.push(`G ${formatarNumero(r.gorduras_g)} g`);
     return partes.join(" · ");
+}
+
+// Soma só o que foi preenchido; "semCalorias" conta os registros que ficaram de fora.
+function totaisDieta() {
+    const soma = (campo) => registrosCache.reduce((acc, r) => acc + (r[campo] === null ? 0 : Number(r[campo])), 0);
+    const comValor = (campo) => registrosCache.filter((r) => r[campo] !== null).length;
+
+    const partes = [];
+    if (comValor("calorias") > 0) partes.push(`${formatarNumero(soma("calorias"))} kcal`);
+    if (comValor("proteinas_g") > 0) partes.push(`P ${formatarNumero(soma("proteinas_g"))} g`);
+    if (comValor("carboidratos_g") > 0) partes.push(`C ${formatarNumero(soma("carboidratos_g"))} g`);
+    if (comValor("gorduras_g") > 0) partes.push(`G ${formatarNumero(soma("gorduras_g"))} g`);
+
+    return { texto: partes.join(" · "), semCalorias: registrosCache.length - comValor("calorias") };
+}
+
+function avisoSemCalorias(quantidade) {
+    return `${quantidade} ${quantidade === 1 ? "registro sem calorias não entrou" : "registros sem calorias não entraram"} na soma`;
 }
 
 function renderizarResumo() {
@@ -467,23 +491,13 @@ function renderizarResumo() {
         return;
     }
 
-    const soma = (campo) => registrosCache.reduce((acc, r) => acc + (r[campo] === null ? 0 : Number(r[campo])), 0);
-    const comValor = (campo) => registrosCache.filter((r) => r[campo] !== null).length;
-
-    const partes = [];
-    if (comValor("calorias") > 0) partes.push(`${formatarNumero(soma("calorias"))} kcal`);
-    if (comValor("proteinas_g") > 0) partes.push(`P ${formatarNumero(soma("proteinas_g"))} g`);
-    if (comValor("carboidratos_g") > 0) partes.push(`C ${formatarNumero(soma("carboidratos_g"))} g`);
-    if (comValor("gorduras_g") > 0) partes.push(`G ${formatarNumero(soma("gorduras_g"))} g`);
+    const totais = totaisDieta();
 
     let texto = `${total} ${total === 1 ? "registro" : "registros"} neste dia.`;
-    if (partes.length > 0) {
-        texto += ` Total: ${partes.join(" · ")}`;
-        const semCalorias = total - comValor("calorias");
+    if (totais.texto) {
+        texto += ` Total: ${totais.texto}`;
         // O total só soma o que foi preenchido: avisa quando falta valor.
-        if (semCalorias > 0) {
-            texto += ` (${semCalorias} ${semCalorias === 1 ? "registro sem calorias não entrou" : "registros sem calorias não entraram"} na soma)`;
-        }
+        if (totais.semCalorias > 0) texto += ` (${avisoSemCalorias(totais.semCalorias)})`;
     }
     resumoDiaEl.textContent = texto;
 }
@@ -763,6 +777,76 @@ listaRegistrosEl.addEventListener("click", (evento) => {
     if (botao.classList.contains("btn-add-exercicio")) abrirFormularioExercicio(botao.dataset.registroId);
     if (botao.classList.contains("btn-editar-exercicio")) editarExercicio(botao.dataset.exercicioId);
     if (botao.classList.contains("btn-excluir-exercicio")) excluirExercicio(botao.dataset.exercicioId);
+});
+
+// ---------------------------------------------------------------
+// Baixar o dia (.txt)
+// ---------------------------------------------------------------
+function descreverExercicio(e) {
+    const partes = [e.exercicio];
+    if (e.carga_kg !== null) partes.push(`${formatarNumero(e.carga_kg)} kg`);
+    if (e.series !== null && e.repeticoes !== null) partes.push(`${e.series} x ${e.repeticoes}`);
+    else if (e.series !== null) partes.push(`${e.series} ${e.series === 1 ? "série" : "séries"}`);
+    else if (e.repeticoes !== null) partes.push(`${e.repeticoes} ${e.repeticoes === 1 ? "repetição" : "repetições"}`);
+    return partes.join(" - ");
+}
+
+function montarTextoDoDia(diario) {
+    const linhas = [`${diario.nome} — ${rotuloDoDia()}`, ""];
+
+    registrosCache.forEach((r) => {
+        linhas.push(`${formatarHoraInteira(r.hora)} - ${r.titulo}${r.categoria ? ` (${r.categoria})` : ""}`);
+
+        const macros = descreverMacros(r);
+        if (macros) linhas.push(`    ${macros}`);
+        if (r.observacao) linhas.push(`    Obs: ${r.observacao}`);
+
+        if (diario.tipo === "treino") {
+            exerciciosCache
+                .filter((e) => e.registro_id === r.id)
+                .forEach((e) => linhas.push(`    - ${descreverExercicio(e)}`));
+        }
+        linhas.push("");
+    });
+
+    if (diario.tipo === "dieta") {
+        const totais = totaisDieta();
+        if (totais.texto) {
+            let linhaTotal = `Total: ${totais.texto}`;
+            if (totais.semCalorias > 0) linhaTotal += ` (${avisoSemCalorias(totais.semCalorias)})`;
+            linhas.push(linhaTotal);
+        }
+    }
+
+    return linhas.join("\n").trimEnd() + "\n";
+}
+
+// Tira do nome do diário os caracteres que o Windows não aceita em nome de arquivo.
+function nomeSeguroDeArquivo(nome) {
+    return nome.replace(/[\\/:*?"<>|]/g, "-").trim() || "diario";
+}
+
+document.getElementById("btn-baixar-dia").addEventListener("click", () => {
+    const diario = diarioSelecionado();
+    if (!diario) return;
+
+    // Se o dia ainda está carregando, os registros na tela podem ser de outro dia.
+    const dataISO = formatarDataISO(dataAtual);
+    if (registrosCarregados.diarioId !== diario.id || registrosCarregados.dataISO !== dataISO) {
+        alert("Aguarde o dia terminar de carregar e tente de novo.");
+        return;
+    }
+
+    if (registrosCache.length === 0) {
+        alert("Não há registros neste dia para baixar.");
+        return;
+    }
+
+    baixarArquivo(
+        `${nomeSeguroDeArquivo(diario.nome)} - ${dataISO}.txt`,
+        montarTextoDoDia(diario),
+        "text/plain;charset=utf-8"
+    );
 });
 
 // ---------------------------------------------------------------
