@@ -869,7 +869,10 @@ async function baixarBackup() {
     btn.textContent = "Gerando...";
     btn.disabled = true;
 
-    const tabelas = ["compromissos", "contatos", "pets", "cursos", "sessoes_estudo", "tarefas_semana"];
+    const tabelas = ["compromissos", "contatos", "pets", "cursos", "sessoes_estudo", "tarefas_semana", 
+        "anotacoes", "listas", "lista_itens", "recados",
+        "diarios", "diario_registros", "diario_exercicios",
+    ];
     const backup = { gerado_em: new Date().toISOString() };
 
     // As 6 tabelas são buscadas em paralelo (em vez de uma por vez em
