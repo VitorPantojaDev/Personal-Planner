@@ -1380,3 +1380,43 @@ button:active {
     margin-bottom: 10px;
     cursor: pointer;
 }
+
+.tabela-exercicios {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 8px 0 6px;
+    font-size: 0.85em;
+}
+
+.tabela-exercicios th {
+    text-align: left;
+    color: var(--jade);
+    font-weight: 600;
+    padding: 2px 6px 4px 0;
+    border-bottom: 1px solid rgba(43, 40, 32, 0.2);
+}
+
+.tabela-exercicios td {
+    padding: 5px 6px 5px 0;
+    border-bottom: 1px solid rgba(43, 40, 32, 0.08);
+    vertical-align: middle;
+}
+
+.tabela-exercicios td:nth-child(2) {
+    white-space: nowrap;
+}
+
+.acoes-exercicio {
+    white-space: nowrap;
+    text-align: right;
+}
+
+.item-compromisso .tabela-exercicios button {
+    margin-left: 4px;
+    padding: 2px 8px;
+    font-size: 0.9em;
+}
+
+.item-compromisso .btn-add-exercicio {
+    margin: 6px 0 0;
+}

@@ -29,6 +29,8 @@ const formRegistroEl = document.getElementById("form-registro");
 const listaRegistrosEl = document.getElementById("lista-registros");
 const resumoDiaEl = document.getElementById("resumo-dia");
 const detalhesOpcionaisEl = document.getElementById("detalhes-opcionais");
+const formularioExercicioEl = document.getElementById("formulario-exercicio");
+const formExercicioEl = document.getElementById("form-exercicio");
 
 let diariosCache = [];
 let diarioSelecionadoId = null;
@@ -39,6 +41,8 @@ let dataAtual = new Date();
 let registrosCache = [];
 let registroEmEdicaoId = null;
 let ultimaBuscaRegistros = 0;
+let exerciciosCache = [];
+let exercicioEmEdicaoId = null;
 
 const CATEGORIAS_DIETA = ["Café da manhã", "Lanche da manhã", "Almoço", "Lanche da tarde", "Jantar", "Ceia"];
 
@@ -129,8 +133,10 @@ function abrirDiario() {
     document.getElementById("campos-dieta").classList.toggle("oculto", diario.tipo !== "dieta");
 
     registroEmEdicaoId = null;
+    fecharFormularioExercicio();
     prepararFormularioRegistro();
     carregarRegistros();
+    carregarSugestoesExercicios();
 }
 
 selectDiarioEl.addEventListener("change", () => {
@@ -257,6 +263,7 @@ function mudarDia(dias) {
     nova.setDate(nova.getDate() + dias);
     dataAtual = nova;
     registroEmEdicaoId = null;
+    fecharFormularioExercicio();
     prepararFormularioRegistro();
     carregarRegistros();
 }
@@ -266,6 +273,7 @@ document.getElementById("btn-proximo").addEventListener("click", () => mudarDia(
 document.getElementById("btn-hoje").addEventListener("click", () => {
     dataAtual = new Date();
     registroEmEdicaoId = null;
+    fecharFormularioExercicio();
     prepararFormularioRegistro();
     carregarRegistros();
 });
@@ -383,6 +391,7 @@ async function carregarRegistros() {
     // Se o usuário trocar de dia ou de diário rápido, só a última busca vale.
     const minhaBusca = ++ultimaBuscaRegistros;
     const idDoDiario = diarioSelecionadoId;
+    const ehTreino = diarioEhTreino();
     const dataISO = formatarDataISO(dataAtual);
 
     const { data, error } = await supabaseClient
@@ -401,7 +410,27 @@ async function carregarRegistros() {
         return;
     }
 
+    // Em diário de treino, busca também os exercícios desses registros.
+    let exercicios = [];
+    if (ehTreino && data.length > 0) {
+        const busca = await supabaseClient
+            .from("diario_exercicios")
+            .select("*")
+            .in("registro_id", data.map((r) => r.id))
+            .order("created_at", { ascending: true });
+
+        if (minhaBusca !== ultimaBuscaRegistros) return;
+
+        if (busca.error) {
+            console.log(busca.error);
+            listaRegistrosEl.innerHTML = "Erro ao carregar exercícios.";
+            return;
+        }
+        exercicios = busca.data;
+    }
+
     registrosCache = data;
+    exerciciosCache = exercicios;
     preencherSugestoesDeCategoria();
     renderizarRegistros();
 }
@@ -429,7 +458,12 @@ function renderizarResumo() {
     }
 
     if (!diario || diario.tipo !== "dieta") {
-        resumoDiaEl.textContent = `${total} ${total === 1 ? "registro" : "registros"} neste dia.`;
+        let texto = `${total} ${total === 1 ? "registro" : "registros"} neste dia`;
+        const qtdExercicios = exerciciosCache.length;
+        if (diario && diario.tipo === "treino" && qtdExercicios > 0) {
+            texto += `, com ${qtdExercicios} ${qtdExercicios === 1 ? "exercício" : "exercícios"}`;
+        }
+        resumoDiaEl.textContent = texto + ".";
         return;
     }
 
@@ -456,6 +490,7 @@ function renderizarResumo() {
 
 function renderizarRegistros() {
     renderizarResumo();
+    const ehTreino = diarioEhTreino();
 
     if (registrosCache.length === 0) {
         listaRegistrosEl.innerHTML = "";
@@ -465,6 +500,7 @@ function renderizarRegistros() {
     listaRegistrosEl.innerHTML = "";
     registrosCache.forEach((r) => {
         const macros = descreverMacros(r);
+        const exercicios = ehTreino ? htmlExercicios(r) : "";
         const item = document.createElement("div");
         item.className = "item-compromisso";
         item.innerHTML = `
@@ -475,6 +511,7 @@ function renderizarRegistros() {
             ${r.observacao ? `<div class="registro-detalhe">${escapeHtml(r.observacao)}</div>` : ""}
             <button type="button" class="btn-editar" data-id="${r.id}">Editar</button>
             <button type="button" class="btn-excluir" data-id="${r.id}">Excluir</button>
+            ${exercicios}
         `;
         listaRegistrosEl.appendChild(item);
     });
@@ -523,14 +560,209 @@ async function excluirRegistro(id) {
         registroEmEdicaoId = null;
         prepararFormularioRegistro();
     }
+    if (document.getElementById("exercicio-registro-id").value === id) {
+        fecharFormularioExercicio();
+    }
+    await carregarRegistros();
+}
+
+// ---------------------------------------------------------------
+// Exercícios (só em diário do tipo treino)
+// ---------------------------------------------------------------
+function diarioEhTreino() {
+    const diario = diarioSelecionado();
+    return Boolean(diario && diario.tipo === "treino");
+}
+
+function htmlExercicios(registro) {
+    const lista = exerciciosCache.filter((e) => e.registro_id === registro.id);
+    let tabela = "";
+
+    if (lista.length > 0) {
+        const linhas = lista.map((e) => `
+            <tr>
+                <td>${escapeHtml(e.exercicio)}</td>
+                <td>${e.carga_kg === null ? "—" : formatarNumero(e.carga_kg) + " kg"}</td>
+                <td>${e.series === null ? "—" : e.series}</td>
+                <td>${e.repeticoes === null ? "—" : e.repeticoes}</td>
+                <td class="acoes-exercicio">
+                    <button type="button" class="btn-editar-exercicio" data-exercicio-id="${e.id}" aria-label="Editar exercício" title="Editar">✎</button>
+                    <button type="button" class="btn-excluir-exercicio" data-exercicio-id="${e.id}" aria-label="Excluir exercício" title="Excluir">✕</button>
+                </td>
+            </tr>`).join("");
+
+        tabela = `
+            <table class="tabela-exercicios">
+                <thead>
+                    <tr><th>Exercício</th><th>Carga</th><th>Séries</th><th>Reps</th><th></th></tr>
+                </thead>
+                <tbody>${linhas}</tbody>
+            </table>`;
+    }
+
+    return tabela + `<button type="button" class="btn-add-exercicio" data-registro-id="${registro.id}">+ exercício</button>`;
+}
+
+// Os nomes já usados em treinos anteriores viram sugestões ao digitar.
+async function carregarSugestoesExercicios() {
+    const sugestoesEl = document.getElementById("sugestoes-exercicio");
+    if (!diarioEhTreino()) {
+        sugestoesEl.innerHTML = "";
+        return;
+    }
+
+    const { data, error } = await supabaseClient
+        .from("diario_exercicios")
+        .select("exercicio")
+        .order("created_at", { ascending: false })
+        .limit(500);
+
+    if (error) {
+        console.log(error);
+        return;
+    }
+    if (!diarioEhTreino()) return;
+
+    const nomes = [...new Set(data.map((e) => e.exercicio))];
+    sugestoesEl.innerHTML = nomes.map((n) => `<option value="${escapeHtml(n)}">`).join("");
+}
+
+function fecharFormularioExercicio() {
+    exercicioEmEdicaoId = null;
+    formExercicioEl.reset();
+    document.getElementById("exercicio-id").value = "";
+    document.getElementById("exercicio-registro-id").value = "";
+    formularioExercicioEl.classList.add("oculto");
+}
+
+function abrirFormularioExercicio(registroId, exercicio = null) {
+    const registro = registrosCache.find((r) => r.id === registroId);
+    if (!registro) return;
+
+    formExercicioEl.reset();
+    exercicioEmEdicaoId = exercicio ? exercicio.id : null;
+    document.getElementById("exercicio-id").value = exercicio ? exercicio.id : "";
+    document.getElementById("exercicio-registro-id").value = registro.id;
+
+    if (exercicio) {
+        document.getElementById("exercicio-nome").value = exercicio.exercicio;
+        document.getElementById("exercicio-carga").value = textoOuVazio(exercicio.carga_kg);
+        document.getElementById("exercicio-series").value = textoOuVazio(exercicio.series);
+        document.getElementById("exercicio-repeticoes").value = textoOuVazio(exercicio.repeticoes);
+    }
+
+    const rotulo = `${formatarHoraInteira(registro.hora)} ${registro.titulo}`;
+    document.getElementById("titulo-form-exercicio").textContent =
+        (exercicio ? "Editar exercício" : "Novo exercício") + " — " + rotulo;
+    document.getElementById("btn-salvar-exercicio").textContent = exercicio ? "Salvar alterações" : "Salvar exercício";
+    document.getElementById("btn-cancelar-exercicio").textContent = exercicio ? "Cancelar" : "Fechar";
+
+    formularioExercicioEl.classList.remove("oculto");
+    formularioExercicioEl.scrollIntoView({ behavior: "smooth", block: "center" });
+    document.getElementById("exercicio-nome").focus({ preventScroll: true });
+}
+
+function lerNumeroOpcional(id, apenasInteiro) {
+    const texto = document.getElementById(id).value.trim();
+    if (texto === "") return { valor: null, valido: true };
+
+    const numero = Number(texto);
+    const valido = Number.isFinite(numero) && numero >= 0 && (!apenasInteiro || (Number.isInteger(numero) && numero <= 32767));
+    return { valor: valido ? numero : null, valido };
+}
+
+document.getElementById("btn-cancelar-exercicio").addEventListener("click", fecharFormularioExercicio);
+
+formExercicioEl.addEventListener("submit", async (evento) => {
+    evento.preventDefault();
+
+    const registroId = document.getElementById("exercicio-registro-id").value;
+    if (!registroId) return;
+
+    const nome = document.getElementById("exercicio-nome").value.trim();
+    if (!nome) {
+        alert("Informe o nome do exercício.");
+        return;
+    }
+
+    const carga = lerNumeroOpcional("exercicio-carga", false);
+    const series = lerNumeroOpcional("exercicio-series", true);
+    const repeticoes = lerNumeroOpcional("exercicio-repeticoes", true);
+    if (!carga.valido || !series.valido || !repeticoes.valido) {
+        alert("Confira os números: carga, séries e repetições não podem ser negativos, e séries e repetições devem ser inteiros.");
+        return;
+    }
+
+    const dados = {
+        exercicio: nome,
+        carga_kg: carga.valor,
+        series: series.valor,
+        repeticoes: repeticoes.valor,
+    };
+
+    const editando = Boolean(exercicioEmEdicaoId);
+    let resultado;
+    if (editando) {
+        resultado = await supabaseClient
+            .from("diario_exercicios")
+            .update(dados)
+            .eq("id", exercicioEmEdicaoId);
+    } else {
+        resultado = await supabaseClient
+            .from("diario_exercicios")
+            .insert({ ...dados, registro_id: registroId });
+    }
+
+    if (resultado.error) {
+        alert("Erro ao salvar exercício: " + resultado.error.message);
+        return;
+    }
+
+    if (editando) {
+        fecharFormularioExercicio();
+    } else {
+        // Continua aberto para o próximo exercício do mesmo treino.
+        formExercicioEl.reset();
+        document.getElementById("exercicio-registro-id").value = registroId;
+        document.getElementById("exercicio-nome").focus({ preventScroll: true });
+    }
+
+    await carregarRegistros();
+    carregarSugestoesExercicios();
+});
+
+function editarExercicio(id) {
+    const exercicio = exerciciosCache.find((e) => e.id === id);
+    if (exercicio) abrirFormularioExercicio(exercicio.registro_id, exercicio);
+}
+
+async function excluirExercicio(id) {
+    const confirmar = confirm("Excluir este exercício? Não dá para desfazer.");
+    if (!confirmar) return;
+
+    const { error } = await supabaseClient.from("diario_exercicios").delete().eq("id", id);
+    if (error) {
+        alert("Erro ao excluir: " + error.message);
+        return;
+    }
+
+    if (exercicioEmEdicaoId === id) fecharFormularioExercicio();
     await carregarRegistros();
 }
 
 listaRegistrosEl.addEventListener("click", (evento) => {
-    const botao = evento.target.closest("button[data-id]");
+    const botao = evento.target.closest("button");
     if (!botao) return;
-    if (botao.classList.contains("btn-editar")) editarRegistro(botao.dataset.id);
-    if (botao.classList.contains("btn-excluir")) excluirRegistro(botao.dataset.id);
+
+    if (botao.dataset.id) {
+        if (botao.classList.contains("btn-editar")) editarRegistro(botao.dataset.id);
+        if (botao.classList.contains("btn-excluir")) excluirRegistro(botao.dataset.id);
+        return;
+    }
+
+    if (botao.classList.contains("btn-add-exercicio")) abrirFormularioExercicio(botao.dataset.registroId);
+    if (botao.classList.contains("btn-editar-exercicio")) editarExercicio(botao.dataset.exercicioId);
+    if (botao.classList.contains("btn-excluir-exercicio")) excluirExercicio(botao.dataset.exercicioId);
 });
 
 // ---------------------------------------------------------------
