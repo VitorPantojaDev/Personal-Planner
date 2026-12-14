@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#173625">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+    <title>Diários</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <h1>Diários</h1>
+    <p id="email-usuario"></p>
+
+    <nav id="menu-principal">
+        <a href="home.html">Agenda</a>
+        <a href="anotacoes.html">Anotações</a>
+        <a href="contatos.html">Contatos</a>
+        <a href="estudos.html">Estudos</a>
+        <a href="listas.html">Listas</a>
+        <span>Diários</span>
+    </nav>
+
+    <hr>
+
+    <div id="seletor-diario">
+        <select id="select-diario"></select>
+        <button type="button" id="btn-novo-diario">Novo diário</button>
+        <button type="button" id="btn-editar-diario">Editar</button>
+        <button type="button" id="btn-excluir-diario">Excluir</button>
+    </div>
+
+    <div id="formulario-diario" class="formulario-painel oculto">
+        <h3 id="titulo-form-diario">Novo diário</h3>
+        <form id="form-diario" class="form-padrao">
+            <div>
+                <label for="diario-nome">Nome do diário:</label>
+                <input type="text" id="diario-nome" placeholder="ex.: Dieta" required>
+            </div>
+            <div>
+                <label for="diario-tipo">Tipo:</label>
+                <select id="diario-tipo">
+                    <option value="dieta">Dieta</option>
+                    <option value="treino">Treino</option>
+                    <option value="livre">Livre</option>
+                </select>
+            </div>
+            <button type="submit" id="btn-salvar-diario">Criar</button>
+            <button type="button" id="btn-cancelar-diario">Cancelar</button>
+        </form>
+    </div>
+
+    <div id="diario-atual" class="oculto">
+        <div id="navegacao-data">
+            <button type="button" id="btn-anterior" aria-label="Dia anterior">&lsaquo;</button>
+            <span id="rotulo-data"></span>
+            <button type="button" id="btn-proximo" aria-label="Próximo dia">&rsaquo;</button>
+            <button type="button" id="btn-hoje">Hoje</button>
+        </div>
+
+        <div id="formulario-registro" class="formulario-painel">
+            <h3 id="titulo-form-registro">Novo registro</h3>
+            <form id="form-registro" class="form-padrao">
+                <input type="hidden" id="registro-id">
+                <div>
+                    <label for="registro-hora">Hora aproximada:</label>
+                    <select id="registro-hora" required></select>
+                </div>
+                <div>
+                    <label for="registro-titulo">O que foi:</label>
+                    <input type="text" id="registro-titulo" required>
+                </div>
+                <div>
+                    <label for="registro-categoria">Categoria:</label>
+                    <input type="text" id="registro-categoria" list="sugestoes-categoria">
+                    <datalist id="sugestoes-categoria"></datalist>
+                </div>
+                <details id="detalhes-opcionais">
+                    <summary>Detalhes opcionais</summary>
+                    <div id="campos-dieta" class="oculto">
+                        <div><label for="registro-calorias">Calorias (kcal):</label>
+                             <input type="number" id="registro-calorias" min="0" step="any"></div>
+                        <div><label for="registro-proteinas">Proteínas (g):</label>
+                             <input type="number" id="registro-proteinas" min="0" step="any"></div>
+                        <div><label for="registro-carboidratos">Carboidratos (g):</label>
+                             <input type="number" id="registro-carboidratos" min="0" step="any"></div>
+                        <div><label for="registro-gorduras">Gorduras (g):</label>
+                             <input type="number" id="registro-gorduras" min="0" step="any"></div>
+                    </div>
+                    <div><label for="registro-observacao">Observação:</label>
+                         <input type="text" id="registro-observacao"></div>
+                </details>
+                <button type="submit" id="btn-salvar-registro">Salvar</button>
+                <button type="button" id="btn-cancelar-registro">Cancelar edição</button>
+            </form>
+        </div>
+
+        <div id="formulario-exercicio" class="formulario-painel oculto">
+            <h3 id="titulo-form-exercicio">Novo exercício</h3>
+            <form id="form-exercicio" class="form-padrao">
+                <input type="hidden" id="exercicio-id">
+                <input type="hidden" id="exercicio-registro-id">
+                <div>
+                    <label for="exercicio-nome">Exercício:</label>
+                    <input type="text" id="exercicio-nome" list="sugestoes-exercicio" required>
+                    <datalist id="sugestoes-exercicio"></datalist>
+                </div>
+                <div>
+                    <label for="exercicio-carga">Carga (kg):</label>
+                    <input type="number" id="exercicio-carga" min="0" step="any">
+                </div>
+                <div>
+                    <label for="exercicio-series">Séries:</label>
+                    <input type="number" id="exercicio-series" min="0" step="1">
+                </div>
+                <div>
+                    <label for="exercicio-repeticoes">Repetições:</label>
+                    <input type="number" id="exercicio-repeticoes" min="0" step="1">
+                </div>
+                <button type="submit" id="btn-salvar-exercicio">Salvar exercício</button>
+                <button type="button" id="btn-cancelar-exercicio">Cancelar</button>
+            </form>
+        </div>
+
+        <p id="resumo-dia" class="agenda-vazio"></p>
+        <div id="lista-registros"></div>
+    </div>
+
+    <p id="sem-diarios" class="oculto agenda-vazio">Nenhum diário criado ainda. Clique em "Novo diário" para começar.</p>
+
+    <hr>
+
+    <div class="rodape-acoes">
+        <div id="diario-acoes-download" class="oculto">
+            <button type="button" id="btn-baixar-dia" class="btn-baixar-dados">Baixar o dia (.txt)</button>
+        </div>
+        <button type="button" id="btn-sair">Sair</button>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="js/supabaseClient.js"></script>
+    <script src="js/diarios.js"></script>
+</body>
+</html>

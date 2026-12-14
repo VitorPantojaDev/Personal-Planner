@@ -1027,14 +1027,16 @@ button:active {
 }
 
 /* ---------- Seletor de quadro ---------- */
-#seletor-quadro {
+#seletor-quadro,
+#seletor-diario {
     display: flex;
     gap: 8px;
     margin-bottom: 12px;
     flex-wrap: wrap;
 }
 
-#select-quadro {
+#select-quadro,
+#select-diario {
     flex: 1;
     min-width: 120px;
     padding: 6px;
